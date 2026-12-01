@@ -1291,18 +1291,18 @@ export function AdvisorApp() {
                         <div className="text-right">
                           <Input
                             aria-label={`Částka ${r.name}`}
-                            className="no-print h-8 w-28 text-right font-semibold tabular-nums"
-                            type="number"
-                            value={v}
-                            onChange={(e) =>
+                            className="no-print h-8 w-32 text-right font-semibold tabular-nums"
+                            type="text"
+                            inputMode="numeric"
+                            value={fmt(v)}
+                            onChange={(e) => {
+                              const parsed =
+                                Number(e.target.value.replace(/\D/g, "")) || 0;
                               setOverrides((o) => ({
                                 ...o,
-                                [r.key]: Math.max(
-                                  0,
-                                  Number(e.target.value) || 0,
-                                ),
-                              }))
-                            }
+                                [r.key]: Math.max(0, parsed),
+                              }));
+                            }}
                           />
                           <span className="hidden font-semibold print:inline">
                             {fmt(v)}
@@ -1349,7 +1349,13 @@ export function AdvisorApp() {
                     <XAxis dataKey="name" tick={{ fontSize: 11 }} />
                     <YAxis
                       tick={{ fontSize: 11 }}
-                      tickFormatter={(v: number) => `${Math.round(v / 1000)}k`}
+                      tickFormatter={(v: number) =>
+                        v >= 1000000
+                          ? `${(v / 1000000).toLocaleString("cs-CZ", { maximumFractionDigits: 1 })} mil.`
+                          : v >= 1000
+                            ? `${(v / 1000).toLocaleString("cs-CZ", { maximumFractionDigits: 1 })} tis.`
+                            : fmt(v)
+                      }
                     />
                     <Tooltip formatter={(v: number) => `${fmt(v)} Kč`} />
                     <Legend wrapperStyle={{ fontSize: 12 }} />

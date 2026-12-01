@@ -1,6 +1,7 @@
 import { Slider } from "@/components/ui/slider";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { fmt } from "@/lib/insurance-calc";
 
 interface Props {
   label: string;
@@ -21,12 +22,15 @@ export function NumberField({ label, value, onChange, min, max, step, suffix = "
         <div className="flex shrink-0 items-center gap-1.5">
           <Input
             id={id}
-            type="number"
+            type="text"
             inputMode="numeric"
             className="h-8 w-32 text-right tabular-nums"
-            value={value}
+            value={fmt(value)}
             min={min}
-            onChange={(e) => onChange(Math.max(0, Number(e.target.value) || 0))}
+            onChange={(e) => {
+              const parsed = Number(e.target.value.replace(/\D/g, "")) || 0;
+              onChange(Math.max(0, parsed));
+            }}
           />
           <span className="w-10 text-xs text-muted-foreground">{suffix}</span>
         </div>
