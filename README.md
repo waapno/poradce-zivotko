@@ -31,4 +31,6 @@ Příkaz vytvoří produkční build a nasadí Cloudflare Worker.
 
 ## Soukromí a upozornění
 
-Karty klientů se ukládají pouze do `localStorage` v aktuálním prohlížeči; aplikace je neposílá na server. Na sdíleném zařízení proto neukládejte citlivé údaje. Výpočty jsou orientační pomůcka, nikoli nabídka pojištění ani finanční doporučení.
+Klientské karty i rozpracované změny se ukládají jako JSON pouze do `localStorage` v prohlížeči; aplikace je neposílá na server. Rozpracované návrhy se ukládají průběžně a zůstávají oddělené od uložených karet, dokud změny nepotvrdíte. Úprava zastaralé karty z jiného okna se odmítne místo tichého přepsání.
+
+V panelu **Klienti** lze data exportovat nebo importovat ve formátu JSON. Import přidává nové karty a nepřepisuje shodná ID ani shodné kontakty. Před změnou seznamu klientů se uchová předchozí verze, kterou lze obnovit. Na sdíleném zařízení proto neukládejte citlivé údaje. Výpočty jsou orientační pomůcka, nikoli nabídka pojištění ani finanční doporučení.
