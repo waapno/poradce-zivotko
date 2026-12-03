@@ -11,10 +11,12 @@ import {
 } from "recharts";
 import {
   AlertTriangle,
+  Calculator,
   Check,
   ClipboardCopy,
   Download,
   Info,
+  MessagesSquare,
   Minus,
   Plus,
   Printer,
@@ -43,18 +45,24 @@ import {
   SheetTrigger,
 } from "@/components/ui/sheet";
 import { NumberField } from "./NumberField";
+import { CallSpider } from "./CallSpider";
 import {
+  budgetCuts,
   calculate,
   checklist,
   defaultInputs,
   disabilityPension,
   fmt,
   hasDependents,
+  resilienceBreakdown,
   resilienceScore,
   sicknessBenefit,
+  yearParameters,
   type ClientInputs,
   type IncomeType,
   type Marital,
+  type Methodology,
+  type ParameterYear,
   type Priority,
   type RiskKey,
   type RiskRow,
@@ -78,6 +86,11 @@ import {
   type ClientCard,
   type ClientDraft,
 } from "@/lib/client-store";
+import {
+  buildMeetingText,
+  defaultMeetingRecord,
+  type MeetingRecord,
+} from "@/lib/meeting-record";
 import { cn } from "@/lib/utils";
 
 const incomeTypes: [IncomeType, string][] = [
@@ -149,6 +162,8 @@ export function AdvisorApp() {
     {},
   );
   const [advisorMode, setAdvisorMode] = useState(true);
+  const [workspace, setWorkspace] = useState<"analysis" | "call">("analysis");
+  const [meeting, setMeeting] = useState<MeetingRecord>(defaultMeetingRecord);
   const [clients, setClients] = useState<ClientCard[]>([]);
   const [hasBackup, setHasBackup] = useState(false);
   const [tabId, setTabId] = useState("");
@@ -210,6 +225,7 @@ export function AdvisorApp() {
         });
         setInp(draft.inputs);
         setOverrides(draft.overrides);
+        setMeeting(draft.meeting ?? defaultMeetingRecord);
         setBaseUpdatedAt(draft.baseUpdatedAt);
         setDraftId(draft.id);
       } else {
@@ -266,8 +282,11 @@ export function AdvisorApp() {
   const final = (r: RiskRow) => overrides[r.key] ?? r.amount;
   const checks = useMemo(() => checklist(inp), [inp]);
   const score = resilienceScore(inp);
-  const pension = disabilityPension(inp.netIncome);
+  const pension = disabilityPension(inp);
   const sick = sicknessBenefit(inp);
+  const scoreDetails = resilienceBreakdown(inp);
+  const cuts = budgetCuts(rows);
+  const params = yearParameters[inp.parameterYear];
   const savedCurrent = clients.find((client) => client.id === current.id);
   const hasDraftChanges = current.id
     ? !savedCurrent ||
@@ -278,6 +297,7 @@ export function AdvisorApp() {
         current.nextMeeting,
         inp,
         overrides,
+        meeting,
       ]) !==
         JSON.stringify([
           savedCurrent.name,
@@ -286,6 +306,7 @@ export function AdvisorApp() {
           savedCurrent.nextMeeting,
           savedCurrent.inputs,
           savedCurrent.overrides,
+          savedCurrent.meeting ?? defaultMeetingRecord,
         ])
     : Boolean(
         current.name.trim() ||
@@ -294,7 +315,8 @@ export function AdvisorApp() {
         current.nextMeeting,
       ) ||
       JSON.stringify(inp) !== JSON.stringify(defaultInputs) ||
-      Object.keys(overrides).length > 0;
+      Object.keys(overrides).length > 0 ||
+      JSON.stringify(meeting) !== JSON.stringify(defaultMeetingRecord);
 
   useEffect(() => {
     if (!hydrated || !draftsReady || !tabId || !draftId) return;
@@ -312,6 +334,7 @@ export function AdvisorApp() {
           nextMeeting: current.nextMeeting,
           inputs: inp,
           overrides,
+          meeting,
           updatedAt: new Date().toISOString(),
         };
         saveDraft(draft);
@@ -339,6 +362,7 @@ export function AdvisorApp() {
     baseUpdatedAt,
     inp,
     overrides,
+    meeting,
     hasDraftChanges,
   ]);
 
@@ -378,34 +402,22 @@ export function AdvisorApp() {
       [r.key]: Math.max(0, final(r) + dir * r.step),
     }));
 
-  const summaryText = () => {
-    const lines = [
-      `Dobrý den${current.name ? ` ${current.name}` : ""},`,
-      "",
-      "na základě naší schůzky posílám přehled doporučeného zajištění:",
-      "",
-      ...rows
-        .filter((r) => final(r) > 0)
-        .map(
-          (r) =>
-            `• ${r.name}: ${fmt(final(r))} ${r.unit} (${r.sumType.toLowerCase()}, priorita ${r.priority.toLowerCase()}) – ${r.reason}`,
-        ),
-      "",
-      `Vaše finanční rezerva pokryje cca ${(inp.reserve / Math.max(1, inp.expenses)).toFixed(1)} měsíce nutných výdajů.`,
-      "Při invaliditě III. stupně by stát vyplácel odhadem " +
-        fmt(pension.d3) +
-        " Kč měsíčně – zbytek pokrývá navržené pojištění.",
-      "",
-      "Konkrétní nabídky pojišťoven vám připravím do příští schůzky.",
-      "",
-      "S pozdravem",
-    ];
-    return lines.join("\n");
-  };
+  const summaryText = () =>
+    buildMeetingText({
+      clientName: current.name,
+      inputs: inp,
+      rows,
+      amountFor: final,
+      meeting,
+    });
 
   const copySummary = async () => {
-    await navigator.clipboard.writeText(summaryText());
-    toast.success("Shrnutí zkopírováno do schránky");
+    try {
+      await navigator.clipboard.writeText(summaryText());
+      toast.success("Záznam jednání zkopírován do schránky");
+    } catch {
+      toast.error("Kopírování se nezdařilo. Zkuste to znovu v aktivním okně.");
+    }
   };
 
   const refreshClients = () => {
@@ -425,7 +437,7 @@ export function AdvisorApp() {
 
   const saveClient = (asNew = false) => {
     if (!current.name.trim()) {
-      toast.error("Zadejte jméno klienta");
+      toast.error("Zadejte název karty nebo ID leadu");
       return;
     }
     if (!clientsReady || !draftsReady) {
@@ -466,6 +478,7 @@ export function AdvisorApp() {
       nextMeeting: current.nextMeeting,
       inputs: inp,
       overrides,
+      meeting,
       updatedAt: new Date().toISOString(),
     };
     let saved;
@@ -571,6 +584,7 @@ export function AdvisorApp() {
     setLastSavedAt(draft ? new Date(draft.updatedAt) : null);
     setInp(draft?.inputs ?? { ...defaultInputs, ...client.inputs });
     setOverrides(draft?.overrides ?? client.overrides);
+    setMeeting(draft?.meeting ?? client.meeting ?? defaultMeetingRecord);
     setCurrent({
       id: client.id,
       name: draft?.name ?? client.name,
@@ -586,6 +600,7 @@ export function AdvisorApp() {
   const openDraft = (draft: ClientDraft) => {
     setInp(draft.inputs);
     setOverrides(draft.overrides);
+    setMeeting(draft.meeting ?? defaultMeetingRecord);
     setCurrent({
       id: draft.clientId,
       name: draft.name,
@@ -608,11 +623,27 @@ export function AdvisorApp() {
     }
     setInp(defaultInputs);
     setOverrides({});
+    setMeeting(defaultMeetingRecord);
     setCurrent({ id: null, name: "", contact: "", notes: "", nextMeeting: "" });
     setBaseUpdatedAt(null);
     setDraftId(createDraftId(tabId, null));
     setLastSavedAt(null);
     setSaveConflict(false);
+  };
+
+  const resetCall = () => {
+    if (
+      !window.confirm(
+        "Vyčistit kroky, poznámky a námitky hovoru? Povinné formulace RIXO zůstanou zachované.",
+      )
+    )
+      return;
+    setMeeting({
+      ...defaultMeetingRecord,
+      checks: {},
+      objections: [],
+      mandatoryPhrasing: meeting.mandatoryPhrasing,
+    });
   };
 
   const removeDraft = (draft: ClientDraft) => {
@@ -705,6 +736,25 @@ export function AdvisorApp() {
               </div>
             </div>
           </div>
+          <nav
+            className="flex rounded-lg bg-primary-foreground/10 p-1"
+            aria-label="Pracovní plocha"
+          >
+            <Button
+              variant={workspace === "analysis" ? "secondary" : "ghost"}
+              size="sm"
+              onClick={() => setWorkspace("analysis")}
+            >
+              <Calculator className="size-4" /> Analýza
+            </Button>
+            <Button
+              variant={workspace === "call" ? "secondary" : "ghost"}
+              size="sm"
+              onClick={() => setWorkspace("call")}
+            >
+              <MessagesSquare className="size-4" /> Pavouk hovoru
+            </Button>
+          </nav>
           <div className="flex flex-wrap items-center gap-2">
             <div className="flex items-center gap-2 rounded-lg bg-primary-foreground/10 px-3 py-1.5 text-sm">
               <span className={cn(!advisorMode && "font-semibold")}>
@@ -873,7 +923,12 @@ export function AdvisorApp() {
         </div>
       </header>
 
-      <main className="mx-auto grid max-w-7xl gap-6 px-4 py-6 lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)]">
+      <main
+        className={cn(
+          "mx-auto grid max-w-7xl gap-6 px-4 py-6 lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)]",
+          workspace !== "analysis" && "hidden",
+        )}
+      >
         <div className="no-print space-y-5">
           <Card>
             <CardHeader className="pb-3">
@@ -884,14 +939,14 @@ export function AdvisorApp() {
             <CardContent className="space-y-3">
               <div className="grid gap-3 sm:grid-cols-2">
                 <div className="space-y-1.5">
-                  <Label htmlFor="cname">Jméno</Label>
+                  <Label htmlFor="cname">Název karty / ID leadu</Label>
                   <Input
                     id="cname"
                     value={current.name}
                     onChange={(e) =>
                       setCurrent({ ...current, name: e.target.value })
                     }
-                    placeholder="Jan Novák"
+                    placeholder="Lead 2026-0148"
                   />
                 </div>
                 <div className="space-y-1.5">
@@ -926,7 +981,7 @@ export function AdvisorApp() {
                   onChange={(e) =>
                     setCurrent({ ...current, notes: e.target.value })
                   }
-                  placeholder="Zdravotní stav, přání, stávající smlouvy…"
+                  placeholder="Přání a pracovní poznámky; bez zdravotních údajů…"
                 />
               </div>
               <Button
@@ -1009,6 +1064,33 @@ export function AdvisorApp() {
                 max={200000}
                 step={1000}
               />
+              <NumberField
+                label="Hrubý měsíční příjem"
+                value={inp.grossIncome}
+                onChange={(v) => set("grossIncome", v)}
+                min={0}
+                max={300000}
+                step={1000}
+              />
+              <NumberField
+                label="Odpracované roky pojištění"
+                value={inp.insuranceYears}
+                onChange={(v) => set("insuranceYears", Math.min(50, v))}
+                min={0}
+                max={50}
+                step={1}
+                suffix="let"
+              />
+              {inp.incomeType !== "employee" && inp.osvcSicknessInsurance && (
+                <NumberField
+                  label="Vyměřovací základ nemocenského OSVČ"
+                  value={inp.osvcSicknessBase}
+                  onChange={(v) => set("osvcSicknessBase", v)}
+                  min={0}
+                  max={100000}
+                  step={500}
+                />
+              )}
               <NumberField
                 label="Nutné výdaje domácnosti / měs."
                 value={inp.expenses}
@@ -1171,6 +1253,44 @@ export function AdvisorApp() {
                 />{" "}
                 Klient chce „bolestné“ (DOÚ, hospitalizace)
               </label>
+              <NumberField
+                label="Rozpočet klienta na pojištění"
+                value={inp.monthlyBudget}
+                onChange={(v) => set("monthlyBudget", v)}
+                min={0}
+                max={10000}
+                step={100}
+              />
+              <div className="space-y-2">
+                <Label>Metodika smrti</Label>
+                <Segmented<Methodology>
+                  options={[
+                    ["standard", "Vlastní (měsíce příjmu)"],
+                    ["rixo", "RIXO (2× roční příjem + úvěr)"],
+                  ]}
+                  value={inp.methodology}
+                  onChange={(v) => set("methodology", v)}
+                />
+              </div>
+              <div className="space-y-2">
+                <Label>Parametry státních dávek</Label>
+                <Segmented<"2026" | "2027">
+                  options={[
+                    ["2026", "Rok 2026"],
+                    ["2027", "Rok 2027"],
+                  ]}
+                  value={String(inp.parameterYear) as "2026" | "2027"}
+                  onChange={(v) =>
+                    set("parameterYear", Number(v) as ParameterYear)
+                  }
+                />
+                <p className="text-xs text-muted-foreground">
+                  Základní výměra {fmt(params.pensionBase)} Kč, 1. redukční
+                  hranice {fmt(params.pensionFirstLimit)} Kč (
+                  {Math.round(params.pensionFirstRate * 100)} %), hranice
+                  nemocenské {params.sicknessLimits.map(fmt).join(" / ")} Kč.
+                </p>
+              </div>
             </CardContent>
           </Card>
         </div>
@@ -1211,6 +1331,34 @@ export function AdvisorApp() {
               hint="na pojistné a spoření"
             />
           </div>
+
+          {advisorMode && (
+            <p className="no-print -mt-2 text-[11px] text-muted-foreground">
+              Odolnost = rezerva {scoreDetails.reserve}/40 + splátky{" "}
+              {scoreDetails.debt}/30 + majetek {scoreDetails.assets}/20 +
+              domácnost {scoreDetails.household}/10. Interní pomocný ukazatel,
+              ne hodnocení RIXO.
+            </p>
+          )}
+
+          {advisorMode && (
+            <Card className="no-print">
+              <CardHeader className="pb-3">
+                <CardTitle className="text-base">
+                  Je to drahé? Co ubrat první
+                </CardTitle>
+              </CardHeader>
+              <CardContent className="space-y-1.5 text-sm">
+                {cuts.map((c) => (
+                  <p key={c}>{c}</p>
+                ))}
+                <p className="pt-1 text-xs text-muted-foreground">
+                  Rozpočet klienta: {fmt(inp.monthlyBudget)} Kč/měs. Ceny berte
+                  z RIXO.
+                </p>
+              </CardContent>
+            </Card>
+          )}
 
           <Card>
             <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2 pb-3">
@@ -1441,7 +1589,7 @@ export function AdvisorApp() {
               onClick={copySummary}
               className="bg-success text-success-foreground hover:bg-success/90"
             >
-              <ClipboardCopy className="size-4" /> Kopírovat shrnutí pro klienta
+              <ClipboardCopy className="size-4" /> Kopírovat záznam jednání
             </Button>
             <Button variant="outline" onClick={() => window.print()}>
               <Printer className="size-4" /> Exportovat do PDF / Tisk
@@ -1453,6 +1601,27 @@ export function AdvisorApp() {
           </p>
         </div>
       </main>
+      {workspace === "call" && (
+        <main className="no-print mx-auto max-w-7xl px-4 py-6">
+          <CallSpider
+            inputs={inp}
+            onInputsChange={(patch) =>
+              setInp((currentInputs) => ({ ...currentInputs, ...patch }))
+            }
+            clientName={current.name}
+            onClientNameChange={(name) =>
+              setCurrent((value) => ({ ...value, name }))
+            }
+            meeting={meeting}
+            onMeetingChange={setMeeting}
+            rows={rows}
+            amountFor={final}
+            onOpenAnalysis={() => setWorkspace("analysis")}
+            onCopyRecord={copySummary}
+            onReset={resetCall}
+          />
+        </main>
+      )}
     </div>
   );
 }

@@ -61,6 +61,27 @@ beforeEach(() => {
 });
 
 describe("client-store", () => {
+  it("migrates older client inputs in memory without changing stored data", () => {
+    const newInputKeys = new Set([
+      "grossIncome",
+      "insuranceYears",
+      "osvcSicknessBase",
+      "parameterYear",
+      "methodology",
+      "monthlyBudget",
+    ]);
+    const legacyInputs = Object.fromEntries(
+      Object.entries(defaultInputs).filter(([key]) => !newInputKeys.has(key)),
+    );
+    const raw = JSON.stringify([{ ...client, inputs: legacyInputs }]);
+    window.localStorage.setItem("advisor-clients-v1", raw);
+
+    const snapshot = loadClientsSnapshot();
+
+    expect(snapshot.clients[0]?.inputs).toEqual(defaultInputs);
+    expect(window.localStorage.getItem("advisor-clients-v1")).toBe(raw);
+  });
+
   it("keeps existing JSON client data and rejects stale writes", () => {
     const first = loadClientsSnapshot();
     const saved = saveClients([client], first.revision);

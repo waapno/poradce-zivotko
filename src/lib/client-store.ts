@@ -1,4 +1,9 @@
-import type { ClientInputs, RiskKey } from "./insurance-calc";
+import {
+  defaultInputs,
+  type ClientInputs,
+  type RiskKey,
+} from "./insurance-calc";
+import { isMeetingRecord, type MeetingRecord } from "./meeting-record";
 
 export interface ClientCard {
   id: string;
@@ -8,6 +13,7 @@ export interface ClientCard {
   nextMeeting: string;
   inputs: ClientInputs;
   overrides: Partial<Record<RiskKey, number>>;
+  meeting?: MeetingRecord;
   updatedAt: string;
 }
 
@@ -22,6 +28,7 @@ export interface ClientDraft {
   nextMeeting: string;
   inputs: ClientInputs;
   overrides: Partial<Record<RiskKey, number>>;
+  meeting?: MeetingRecord;
   updatedAt: string;
   sourceId?: string;
 }
@@ -64,32 +71,39 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-function isClientInputs(value: unknown): value is ClientInputs {
-  if (!isRecord(value)) return false;
-  return (
-    typeof value["age"] === "number" &&
+function normalizeClientInputs(value: unknown): ClientInputs | null {
+  if (!isRecord(value)) return null;
+  const inputs = { ...defaultInputs, ...value };
+  const valid =
+    typeof inputs.age === "number" &&
     ["employee", "osvc_flat", "osvc_real", "owner"].includes(
-      String(value["incomeType"]),
+      inputs.incomeType,
     ) &&
-    typeof value["netIncome"] === "number" &&
-    typeof value["expenses"] === "number" &&
-    typeof value["reserve"] === "number" &&
-    ["single", "relationship", "married"].includes(String(value["marital"])) &&
-    typeof value["kids"] === "number" &&
-    typeof value["youngestKidAge"] === "number" &&
-    typeof value["debt"] === "number" &&
-    typeof value["debtYears"] === "number" &&
-    typeof value["debtPayment"] === "number" &&
-    Array.isArray(value["sports"]) &&
-    value["sports"].every((sport) =>
-      ["none", "recreational", "active", "extreme"].includes(String(sport)),
+    typeof inputs.netIncome === "number" &&
+    typeof inputs.grossIncome === "number" &&
+    typeof inputs.insuranceYears === "number" &&
+    typeof inputs.expenses === "number" &&
+    typeof inputs.reserve === "number" &&
+    ["single", "relationship", "married"].includes(inputs.marital) &&
+    typeof inputs.kids === "number" &&
+    typeof inputs.youngestKidAge === "number" &&
+    typeof inputs.debt === "number" &&
+    typeof inputs.debtYears === "number" &&
+    typeof inputs.debtPayment === "number" &&
+    Array.isArray(inputs.sports) &&
+    inputs.sports.every((sport) =>
+      ["none", "recreational", "active", "extreme"].includes(sport),
     ) &&
-    typeof value["smoker"] === "boolean" &&
-    typeof value["assets"] === "number" &&
-    ["max", "balanced", "income"].includes(String(value["priority"])) &&
-    typeof value["osvcSicknessInsurance"] === "boolean" &&
-    typeof value["wantsPainComp"] === "boolean"
-  );
+    typeof inputs.smoker === "boolean" &&
+    typeof inputs.assets === "number" &&
+    ["max", "balanced", "income"].includes(inputs.priority) &&
+    typeof inputs.osvcSicknessInsurance === "boolean" &&
+    typeof inputs.osvcSicknessBase === "number" &&
+    typeof inputs.wantsPainComp === "boolean" &&
+    [2026, 2027].includes(inputs.parameterYear) &&
+    ["standard", "rixo"].includes(inputs.methodology) &&
+    typeof inputs.monthlyBudget === "number";
+  return valid ? inputs : null;
 }
 
 function isOverrides(
@@ -104,47 +118,87 @@ function isOverrides(
   );
 }
 
-function isClientCard(value: unknown): value is ClientCard {
-  return (
-    isRecord(value) &&
-    typeof value["id"] === "string" &&
-    typeof value["name"] === "string" &&
-    typeof value["contact"] === "string" &&
-    typeof value["notes"] === "string" &&
-    typeof value["nextMeeting"] === "string" &&
-    isClientInputs(value["inputs"]) &&
-    isOverrides(value["overrides"]) &&
-    typeof value["updatedAt"] === "string"
-  );
+function parseClientCard(value: unknown): ClientCard | null {
+  if (!isRecord(value)) return null;
+  const inputs = normalizeClientInputs(value["inputs"]);
+  if (
+    typeof value["id"] !== "string" ||
+    typeof value["name"] !== "string" ||
+    typeof value["contact"] !== "string" ||
+    typeof value["notes"] !== "string" ||
+    typeof value["nextMeeting"] !== "string" ||
+    !inputs ||
+    !isOverrides(value["overrides"]) ||
+    typeof value["updatedAt"] !== "string" ||
+    (value["meeting"] !== undefined && !isMeetingRecord(value["meeting"]))
+  )
+    return null;
+  return {
+    id: value["id"],
+    name: value["name"],
+    contact: value["contact"],
+    notes: value["notes"],
+    nextMeeting: value["nextMeeting"],
+    inputs,
+    overrides: value["overrides"],
+    updatedAt: value["updatedAt"],
+    ...(value["meeting"] === undefined
+      ? {}
+      : { meeting: value["meeting"] as MeetingRecord }),
+  };
 }
 
-function isClientDraft(value: unknown): value is ClientDraft {
-  return (
-    isRecord(value) &&
-    typeof value["id"] === "string" &&
-    typeof value["tabId"] === "string" &&
-    (value["clientId"] === null || typeof value["clientId"] === "string") &&
-    (value["baseUpdatedAt"] === null ||
-      typeof value["baseUpdatedAt"] === "string") &&
-    typeof value["name"] === "string" &&
-    typeof value["contact"] === "string" &&
-    typeof value["notes"] === "string" &&
-    typeof value["nextMeeting"] === "string" &&
-    isClientInputs(value["inputs"]) &&
-    isOverrides(value["overrides"]) &&
-    typeof value["updatedAt"] === "string" &&
-    (value["sourceId"] === undefined || typeof value["sourceId"] === "string")
-  );
+function parseClientDraft(value: unknown): ClientDraft | null {
+  if (!isRecord(value)) return null;
+  const inputs = normalizeClientInputs(value["inputs"]);
+  if (
+    typeof value["id"] !== "string" ||
+    typeof value["tabId"] !== "string" ||
+    (value["clientId"] !== null && typeof value["clientId"] !== "string") ||
+    (value["baseUpdatedAt"] !== null &&
+      typeof value["baseUpdatedAt"] !== "string") ||
+    typeof value["name"] !== "string" ||
+    typeof value["contact"] !== "string" ||
+    typeof value["notes"] !== "string" ||
+    typeof value["nextMeeting"] !== "string" ||
+    !inputs ||
+    !isOverrides(value["overrides"]) ||
+    typeof value["updatedAt"] !== "string" ||
+    (value["sourceId"] !== undefined &&
+      typeof value["sourceId"] !== "string") ||
+    (value["meeting"] !== undefined && !isMeetingRecord(value["meeting"]))
+  )
+    return null;
+  return {
+    id: value["id"],
+    tabId: value["tabId"],
+    clientId: value["clientId"] as string | null,
+    baseUpdatedAt: value["baseUpdatedAt"] as string | null,
+    name: value["name"],
+    contact: value["contact"],
+    notes: value["notes"],
+    nextMeeting: value["nextMeeting"],
+    inputs,
+    overrides: value["overrides"],
+    updatedAt: value["updatedAt"],
+    ...(value["sourceId"] === undefined
+      ? {}
+      : { sourceId: value["sourceId"] as string }),
+    ...(value["meeting"] === undefined
+      ? {}
+      : { meeting: value["meeting"] as MeetingRecord }),
+  };
 }
 
 function parseClientList(raw: string): ClientCard[] {
   const parsed: unknown = JSON.parse(raw);
-  if (!Array.isArray(parsed) || !parsed.every(isClientCard)) {
+  const clients = Array.isArray(parsed) ? parsed.map(parseClientCard) : [];
+  if (!Array.isArray(parsed) || clients.some((client) => client === null)) {
     throw new Error(
       "Uložená data klientů nejsou platná. Původní data zůstala zachována.",
     );
   }
-  return parsed;
+  return clients as ClientCard[];
 }
 
 export function loadClientsSnapshot(): ClientSnapshot {
@@ -186,17 +240,21 @@ export function loadClientBackup(): ClientCard[] | null {
   const raw = window.localStorage.getItem(BACKUP_KEY);
   if (raw === null) return null;
   const parsed: unknown = JSON.parse(raw);
+  const clients =
+    isRecord(parsed) && Array.isArray(parsed["clients"])
+      ? parsed["clients"].map(parseClientCard)
+      : [];
   if (
     !isRecord(parsed) ||
     typeof parsed["savedAt"] !== "string" ||
     !Array.isArray(parsed["clients"]) ||
-    !parsed["clients"].every(isClientCard)
+    clients.some((client) => client === null)
   ) {
     throw new Error(
       "Předchozí záloha není platná. Aktuální klientská data nebyla změněna.",
     );
   }
-  return parsed["clients"];
+  return clients as ClientCard[];
 }
 
 export function loadDrafts(): ClientDraft[] {
@@ -208,11 +266,12 @@ export function loadDrafts(): ClientDraft[] {
     const parsed: unknown = JSON.parse(
       window.localStorage.getItem(key) ?? "null",
     );
-    if (!isClientDraft(parsed))
+    const draft = parseClientDraft(parsed);
+    if (!draft)
       throw new Error(
         "Rozpracovaný návrh není platný. Ostatní data zůstala zachována.",
       );
-    drafts.push(parsed);
+    drafts.push(draft);
   }
   return drafts.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
 }
@@ -274,18 +333,26 @@ export function parseBackupJson(json: string): ClientBackup {
   } catch {
     throw new Error("Soubor neobsahuje platný JSON.");
   }
+  const clients =
+    isRecord(parsed) && Array.isArray(parsed["clients"])
+      ? parsed["clients"].map(parseClientCard)
+      : [];
+  const drafts =
+    isRecord(parsed) && Array.isArray(parsed["drafts"])
+      ? parsed["drafts"].map(parseClientDraft)
+      : [];
   if (
     !isRecord(parsed) ||
     parsed["app"] !== "poradce-zivotko" ||
     parsed["version"] !== 1 ||
     !Array.isArray(parsed["clients"]) ||
-    !parsed["clients"].every(isClientCard) ||
+    clients.some((client) => client === null) ||
     !Array.isArray(parsed["drafts"]) ||
-    !parsed["drafts"].every(isClientDraft)
+    drafts.some((draft) => draft === null)
   ) {
     throw new Error("Soubor nemá platný formát zálohy Poradce Životko.");
   }
-  return { clients: parsed["clients"], drafts: parsed["drafts"] };
+  return { clients: clients as ClientCard[], drafts: drafts as ClientDraft[] };
 }
 
 export function mergeImportedClients(
